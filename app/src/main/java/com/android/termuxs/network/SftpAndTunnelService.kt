@@ -44,13 +44,13 @@ class SftpAndTunnelService : Service() {
     }
 
     private fun startForegroundWithChannel() {
-        val channelId = "shelldeck_sftp_tunnels"
+        val channelId = "termuxs_sftp_tunnels"
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(channelId, "SFTP & SSH Tunnels", NotificationManager.IMPORTANCE_LOW)
         )
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("ShellDeck Network Engine")
+            .setContentTitle("TermuxS Network Engine")
             .setContentText("Managing active SFTP sessions and SSH tunnels")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .build()

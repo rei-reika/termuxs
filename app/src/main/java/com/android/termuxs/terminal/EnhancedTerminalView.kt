@@ -5,15 +5,17 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import com.termux.shared.termux.data.TermuxUrlUtils
 import com.termux.terminal.TerminalBuffer
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
+import com.termux.view.TerminalViewClient
 
 /**
- * Custom TerminalView subclass wrapping upstream termux-app's TerminalView with:
- * 1. Shadow command buffer tracking for inline autocomplete suggestions.
+ * Custom TerminalView wrapper around upstream termux-app's final TerminalView with:
+ * 1. Shadow command buffer tracking for inline autocomplete suggestions (soft & hardware keyboards).
  * 2. Wrapped multi-line URL detection on single tap -> triggers UrlActionBottomSheet.
  * 3. Smart clipboard inspection on focus gain or tap -> triggers SmartClipboardBar.
  */
@@ -42,31 +44,100 @@ class EnhancedTerminalView @JvmOverloads constructor(
         )
         terminalView.isFocusable = true
         terminalView.isFocusableInTouchMode = true
+        terminalView.setTextSize(32)
 
-        terminalView.onFocusChangeListener = android.view.View.OnFocusChangeListener { _, focused ->
+        terminalView.onFocusChangeListener = OnFocusChangeListener { _, focused ->
             if (focused) inspectClipboard()
-        }
-        terminalView.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_UP) {
-                inspectClipboard()
-                detectUrlAtTouch(event)?.let { (url, wrapped) ->
-                    enhancedListener?.onUrlTapped(url, wrapped)
-                }
-            }
-            false
-        }
-        terminalView.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN) trackKeyEvent(event)
-            false
         }
     }
 
-    fun attachSession(session: TerminalSession): Boolean = terminalView.attachSession(session)
+    fun attachSession(session: TerminalSession): Boolean {
+        commandBuffer.clear()
+        notifyBuffer()
+        return terminalView.attachSession(session)
+    }
 
-    fun setTerminalViewClient(client: com.termux.view.TerminalViewClient) =
+    fun setTerminalViewClient(client: TerminalViewClient) {
         terminalView.setTerminalViewClient(client)
+    }
 
     fun getCurrentSession(): TerminalSession? = terminalView.getCurrentSession()
+
+    fun onScreenUpdated() {
+        terminalView.onScreenUpdated()
+    }
+
+    fun setTerminalTextSizePx(px: Int) {
+        terminalView.setTextSize(px.coerceIn(18, 64))
+    }
+
+    fun showSoftKeyboard() {
+        terminalView.requestFocus()
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(terminalView, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    /**
+     * Called from TerminalViewClient.onSingleTapUp(MotionEvent):
+     * inspects clipboard and checks whether the tapped cell belongs to a (possibly wrapped) URL.
+     */
+    fun handleSingleTap(event: MotionEvent): Boolean {
+        inspectClipboard()
+        val detected = detectUrlAtTouch(event)
+        if (detected != null) {
+            enhancedListener?.onUrlTapped(detected.first, detected.second)
+            return true
+        }
+        showSoftKeyboard()
+        return false
+    }
+
+    /**
+     * Called from TerminalViewClient.onCodePoint(codePoint, ctrlDown, session)
+     * so soft-keyboard input feeds the inline autocomplete engine accurately.
+     */
+    fun onCharacterTyped(codePoint: Int, ctrlDown: Boolean) {
+        if (ctrlDown) {
+            val ch = codePoint.toChar().lowercaseChar()
+            if (ch == 'c' || ch == 'u' || ch == 'd') {
+                commandBuffer.clear()
+                notifyBuffer()
+            }
+            return
+        }
+        when (codePoint) {
+            '\n'.code, '\r'.code -> commandBuffer.clear()
+            0x08, 0x7F -> if (commandBuffer.isNotEmpty()) commandBuffer.deleteCharAt(commandBuffer.length - 1)
+            else -> if (codePoint >= 0x20 && Character.isValidCodePoint(codePoint)) {
+                commandBuffer.appendCodePoint(codePoint)
+            }
+        }
+        notifyBuffer()
+    }
+
+    /**
+     * Called from TerminalViewClient.onKeyDown for Enter, Backspace, and Ctrl+C/U.
+     */
+    fun onHardwareKeyDown(keyCode: Int, event: KeyEvent) {
+        when (keyCode) {
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                commandBuffer.clear()
+                notifyBuffer()
+            }
+            KeyEvent.KEYCODE_DEL -> {
+                if (commandBuffer.isNotEmpty()) {
+                    commandBuffer.deleteCharAt(commandBuffer.length - 1)
+                    notifyBuffer()
+                }
+            }
+            KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_U -> {
+                if (event.isCtrlPressed) {
+                    commandBuffer.clear()
+                    notifyBuffer()
+                }
+            }
+        }
+    }
 
     /**
      * Injects the remaining suffix of an autocomplete suggestion directly into the active PTY.
@@ -80,18 +151,32 @@ class EnhancedTerminalView @JvmOverloads constructor(
     }
 
     /**
-     * Injects raw text or a full snippet into the active TerminalSession.
+     * Injects raw text or a full snippet into the active TerminalSession,
+     * sanitizing escape/C1 control sequences like Termux TerminalEmulator.paste (0x00aeb4).
      */
     fun injectCommand(command: String, executeImmediately: Boolean) {
         val session = getCurrentSession() ?: return
-        val payload = if (executeImmediately) "$command\n" else command
+        val sanitized = command.replace(Regex("(\\x1b|[\\x80-\\x9f])"), "")
+        val payload = if (executeImmediately) "$sanitized\n" else sanitized
         session.write(payload)
         if (executeImmediately) {
             commandBuffer.clear()
         } else {
-            commandBuffer.append(command)
+            commandBuffer.append(sanitized)
         }
         notifyBuffer()
+    }
+
+    /**
+     * Sends raw VT100/ANSI control sequence (for Extra Keys like ESC, TAB, Arrows, Home, End, PgUp/PgDn).
+     */
+    fun sendRawSequence(seq: String) {
+        val session = getCurrentSession() ?: return
+        session.write(seq)
+        if (seq == "\u0003" || seq == "\r" || seq == "\n") {
+            commandBuffer.clear()
+            notifyBuffer()
+        }
     }
 
     /**
@@ -120,13 +205,11 @@ class EnhancedTerminalView @JvmOverloads constructor(
         val tappedCol = coords[0]
         val tappedRow = coords[1]
 
-        // Walk up to the first row of the logical wrapped line
         var startRow = tappedRow
         while (startRow > -screen.activeTranscriptRows && screen.getLineWrap(startRow - 1)) {
             startRow--
         }
 
-        // Walk down across all wrapped continuation rows
         var endRow = tappedRow
         while (endRow < emulator.mRows - 1 && screen.getLineWrap(endRow)) {
             endRow++
@@ -152,38 +235,6 @@ class EnhancedTerminalView @JvmOverloads constructor(
             }
         }
         return null
-    }
-
-    private fun trackCommittedText(text: String) {
-        for (ch in text) {
-            when (ch) {
-                '\n', '\r' -> commandBuffer.clear()
-                '\u0008', '\u007F' -> if (commandBuffer.isNotEmpty()) commandBuffer.deleteCharAt(commandBuffer.length - 1)
-                else -> if (!ch.isISOControl()) commandBuffer.append(ch)
-            }
-        }
-        notifyBuffer()
-    }
-
-    private fun trackKeyEvent(event: KeyEvent) {
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                commandBuffer.clear()
-                notifyBuffer()
-            }
-            KeyEvent.KEYCODE_DEL -> {
-                if (commandBuffer.isNotEmpty()) {
-                    commandBuffer.deleteCharAt(commandBuffer.length - 1)
-                    notifyBuffer()
-                }
-            }
-            KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_U -> {
-                if (event.isCtrlPressed) {
-                    commandBuffer.clear()
-                    notifyBuffer()
-                }
-            }
-        }
     }
 
     private fun notifyBuffer() {
