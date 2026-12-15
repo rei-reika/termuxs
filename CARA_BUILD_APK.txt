@@ -1,0 +1,22 @@
+================================================================
+  CARA BUILD APK TERMUXS (com.android.termuxs) LEWAT GITHUB
+================================================================
+
+Kenapa tombol Actions / "Run workflow" belum muncul di GitHub?
+Karena upload lewat browser sering melewati folder tersembunyi
+".github". Ikuti langkah mudah ini agar langsung muncul:
+
+1. Upload dulu isi folder proyek Android ini ke repositori GitHub
+   Anda (klik "Add file" -> "Upload files").
+2. Di halaman repositori GitHub Anda, klik "Add file" ->
+   "Create new file".
+3. Pada kotak nama file di atas, ketik persis:
+      .github/workflows/build.yml
+4. Buka file "build.yml" di folder ini (atau klik tombol
+   "Salin Script build.yml" di tab Android SDK aplikasi desktop),
+   lalu paste isinya ke kotak editor GitHub.
+5. Klik "Commit changes...".
+6. Sekarang klik tab "Actions" di atas halaman repositori Anda ->
+   klik "Build TermuxS APK (com.android.termuxs)" -> klik
+   "Run workflow" -> tunggu 2-3 menit -> unduh APK di bagian
+   "Artifacts" ("com.android.termuxs-apk") lalu pasang di HP Anda!
