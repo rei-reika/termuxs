@@ -5,11 +5,10 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.inputmethod.BaseInputConnection
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
+import android.widget.FrameLayout
 import com.termux.shared.termux.data.TermuxUrlUtils
 import com.termux.terminal.TerminalBuffer
+import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 
 /**
@@ -21,7 +20,9 @@ import com.termux.view.TerminalView
 class EnhancedTerminalView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
-) : TerminalView(context, attrs) {
+) : FrameLayout(context, attrs) {
+
+    val terminalView: TerminalView = TerminalView(context, attrs)
 
     interface EnhancedTerminalListener {
         fun onCommandBufferChanged(currentBuffer: String)
@@ -34,58 +35,44 @@ class EnhancedTerminalView @JvmOverloads constructor(
     private val commandBuffer = StringBuilder()
     private var lastReportedClipboard: String? = null
 
-    override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
-        super.onFocusChanged(focused, direction, previouslyFocusedRect)
-        if (focused) inspectClipboard()
-    }
+    init {
+        addView(
+            terminalView,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+        terminalView.isFocusable = true
+        terminalView.isFocusableInTouchMode = true
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_UP) {
-            inspectClipboard()
-            detectUrlAtTouch(event)?.let { (url, wrapped) ->
-                enhancedListener?.onUrlTapped(url, wrapped)
-                return true
-            }
+        terminalView.onFocusChangeListener = android.view.View.OnFocusChangeListener { _, focused ->
+            if (focused) inspectClipboard()
         }
-        return super.onTouchEvent(event)
-    }
-
-    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
-        val baseConnection = super.onCreateInputConnection(outAttrs)
-        return object : BaseInputConnection(this, true) {
-            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                if (!text.isNullOrEmpty()) {
-                    trackCommittedText(text.toString())
+        terminalView.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                inspectClipboard()
+                detectUrlAtTouch(event)?.let { (url, wrapped) ->
+                    enhancedListener?.onUrlTapped(url, wrapped)
                 }
-                return baseConnection.commitText(text, newCursorPosition)
             }
-
-            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                if (beforeLength > 0 && commandBuffer.isNotEmpty()) {
-                    val deleteCount = beforeLength.coerceAtMost(commandBuffer.length)
-                    commandBuffer.delete(commandBuffer.length - deleteCount, commandBuffer.length)
-                    notifyBuffer()
-                }
-                return baseConnection.deleteSurroundingText(beforeLength, afterLength)
-            }
-
-            override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (event.action == KeyEvent.ACTION_DOWN) trackKeyEvent(event)
-                return baseConnection.sendKeyEvent(event)
-            }
+            false
+        }
+        terminalView.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) trackKeyEvent(event)
+            false
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        trackKeyEvent(event)
-        return super.onKeyDown(keyCode, event)
-    }
+    fun attachSession(session: TerminalSession): Boolean = terminalView.attachSession(session)
+
+    fun setTerminalViewClient(client: com.termux.view.TerminalViewClient) =
+        terminalView.setTerminalViewClient(client)
+
+    fun getCurrentSession(): TerminalSession? = terminalView.getCurrentSession()
 
     /**
      * Injects the remaining suffix of an autocomplete suggestion directly into the active PTY.
      */
     fun injectAutocompleteSuffix(suffix: String) {
-        val session = currentSession ?: return
+        val session = getCurrentSession() ?: return
         if (suffix.isEmpty()) return
         session.write(suffix)
         commandBuffer.append(suffix)
@@ -96,7 +83,7 @@ class EnhancedTerminalView @JvmOverloads constructor(
      * Injects raw text or a full snippet into the active TerminalSession.
      */
     fun injectCommand(command: String, executeImmediately: Boolean) {
-        val session = currentSession ?: return
+        val session = getCurrentSession() ?: return
         val payload = if (executeImmediately) "$command\n" else command
         session.write(payload)
         if (executeImmediately) {
@@ -127,9 +114,9 @@ class EnhancedTerminalView @JvmOverloads constructor(
      * in TerminalBuffer, and extracts any URL under the tap point.
      */
     private fun detectUrlAtTouch(event: MotionEvent): Pair<String, Boolean>? {
-        val emulator = mEmulator ?: return null
+        val emulator = terminalView.mEmulator ?: return null
         val screen: TerminalBuffer = emulator.screen
-        val coords = getColumnAndRow(event, true)
+        val coords = terminalView.getColumnAndRow(event, true)
         val tappedCol = coords[0]
         val tappedRow = coords[1]
 
