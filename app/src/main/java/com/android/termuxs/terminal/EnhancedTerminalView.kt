@@ -44,7 +44,9 @@ class EnhancedTerminalView @JvmOverloads constructor(
         )
         terminalView.isFocusable = true
         terminalView.isFocusableInTouchMode = true
+        terminalView.setTypeface(android.graphics.Typeface.MONOSPACE)
         terminalView.setTextSize(32)
+        terminalView.setBackgroundColor(android.graphics.Color.parseColor("#141729"))
 
         terminalView.onFocusChangeListener = OnFocusChangeListener { _, focused ->
             if (focused) inspectClipboard()
@@ -69,6 +71,16 @@ class EnhancedTerminalView @JvmOverloads constructor(
 
     fun setTerminalTextSizePx(px: Int) {
         terminalView.setTextSize(px.coerceIn(18, 64))
+    }
+
+    fun setTerminalThemeColors(bgColor: Int, fgColor: Int, cursorColor: Int) {
+        terminalView.setBackgroundColor(bgColor)
+        val emulator = terminalView.mEmulator ?: return
+        val colors = emulator.mColors.mCurrentColors
+        colors[com.termux.terminal.TextStyle.COLOR_INDEX_BACKGROUND] = bgColor
+        colors[com.termux.terminal.TextStyle.COLOR_INDEX_FOREGROUND] = fgColor
+        colors[com.termux.terminal.TextStyle.COLOR_INDEX_CURSOR] = cursorColor
+        terminalView.onScreenUpdated()
     }
 
     fun showSoftKeyboard() {
