@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.android.termuxs"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.android.termuxs"
