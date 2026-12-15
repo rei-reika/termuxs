@@ -42,7 +42,18 @@ jobs:
 
       - name: Build installable com.android.termuxs APK
         working-directory: ${{ env.PROJ_DIR }}
-        run: gradle :app:assembleDebug --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt ${attempt}/3"
+            if gradle :app:assembleDebug --no-daemon; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed; retrying plugin and dependency resolution..."
+              sleep 10
+            fi
+          done
+          exit 1
 
       - name: Rename and upload APK artifact
         uses: actions/upload-artifact@v4
