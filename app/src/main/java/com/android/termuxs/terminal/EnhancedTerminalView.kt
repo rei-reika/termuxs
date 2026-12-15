@@ -8,7 +8,7 @@ import android.view.MotionEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
-import com.termux.shared.data.UrlUtils
+import com.termux.shared.termux.data.TermuxUrlUtils
 import com.termux.terminal.TerminalBuffer
 import com.termux.view.TerminalView
 
@@ -42,7 +42,7 @@ class EnhancedTerminalView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_UP) {
             inspectClipboard()
-            detectUrlAtTouch(event.x, event.y)?.let { (url, wrapped) ->
+            detectUrlAtTouch(event)?.let { (url, wrapped) ->
                 enhancedListener?.onUrlTapped(url, wrapped)
                 return true
             }
@@ -126,10 +126,10 @@ class EnhancedTerminalView @JvmOverloads constructor(
      * Maps tap (x, y) to terminal grid (row, col), walks soft-wrapped line continuations
      * in TerminalBuffer, and extracts any URL under the tap point.
      */
-    private fun detectUrlAtTouch(x: Float, y: Float): Pair<String, Boolean>? {
+    private fun detectUrlAtTouch(event: MotionEvent): Pair<String, Boolean>? {
         val emulator = mEmulator ?: return null
         val screen: TerminalBuffer = emulator.screen
-        val coords = getColumnAndRow(x, y, true)
+        val coords = getColumnAndRow(event, true)
         val tappedCol = coords[0]
         val tappedRow = coords[1]
 
@@ -156,8 +156,9 @@ class EnhancedTerminalView @JvmOverloads constructor(
         }
 
         val fullLogicalLine = joined.toString()
-        val urls = UrlUtils.extractUrls(fullLogicalLine)
-        for (url in urls) {
+        val urls = TermuxUrlUtils.extractUrls(fullLogicalLine)
+        for (rawUrl in urls) {
+            val url = rawUrl.toString()
             val startIdx = fullLogicalLine.indexOf(url)
             if (startIdx >= 0 && tappedCharOffset in startIdx..(startIdx + url.length)) {
                 return Pair(url, endRow > startRow)

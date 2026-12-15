@@ -5,7 +5,7 @@ import androidx.room.*
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.termux.terminal.TerminalSession
-import net.sqlcipher.database.SupportFactory
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.security.SecureRandom
 
 @Entity(tableName = "hosts")
@@ -45,15 +45,16 @@ interface VaultDao {
     suspend fun upsertSnippet(snippet: SnippetEntity)
 }
 
-@Database(entities = [HostEntity::class, SnippetEntity::class], version = 1)
+@Database(entities = [HostEntity::class, SnippetEntity::class], version = 1, exportSchema = false)
 abstract class EncryptedVaultDb : RoomDatabase() {
     abstract fun vaultDao(): VaultDao
 
     companion object {
         fun open(context: Context, secretStore: KeystoreSecretStore): EncryptedVaultDb {
+            System.loadLibrary("sqlcipher")
             val passphrase = secretStore.getOrCreateDatabasePassphrase()
             return Room.databaseBuilder(context, EncryptedVaultDb::class.java, "shelldeck_vault.db")
-                .openHelperFactory(SupportFactory(passphrase))
+                .openHelperFactory(SupportOpenHelperFactory(passphrase))
                 .build()
         }
     }
