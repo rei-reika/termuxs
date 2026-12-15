@@ -34,8 +34,8 @@ import com.android.termuxs.bridge.SnippetEntity
 import com.android.termuxs.terminal.EnhancedTerminalView
 import com.android.termuxs.ui.SmartClipboardBar
 import com.android.termuxs.ui.UrlActionBottomSheet
-import com.termux.shared.terminal.TermuxTerminalSessionClientBase
-import com.termux.shared.terminal.TermuxTerminalViewClientBase
+import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase
+import com.termux.shared.termux.terminal.TermuxTerminalViewClientBase
 import com.termux.terminal.TerminalSession
 import kotlinx.coroutines.launch
 import java.io.File
